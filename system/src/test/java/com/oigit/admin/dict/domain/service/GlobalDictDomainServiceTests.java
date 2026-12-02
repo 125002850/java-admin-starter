@@ -1,6 +1,7 @@
 package com.oigit.admin.dict.domain.service;
 
 import com.oigit.admin.core.exception.BizException;
+import com.oigit.admin.dict.domain.model.GlobalDictItem;
 import com.oigit.admin.dict.domain.model.GlobalDictType;
 import com.oigit.admin.dict.domain.repository.GlobalDictItemRepository;
 import com.oigit.admin.dict.domain.repository.GlobalDictTypeRepository;
@@ -11,6 +12,7 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
+import java.util.List;
 import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -34,7 +36,8 @@ class GlobalDictDomainServiceTests {
         domainService = new GlobalDictDomainService(
                 globalDictTypeRepository,
                 globalDictItemRepository,
-                enumDictionaryPolicy
+                enumDictionaryPolicy,
+                List.of()
         );
     }
 
@@ -53,12 +56,14 @@ class GlobalDictDomainServiceTests {
         dictType.setId(1L);
         dictType.setDictTypeCode("gender");
         dictType.setDictTypeName("性别");
-        when(globalDictTypeRepository.findById(1L)).thenReturn(Optional.of(dictType));
+        when(globalDictTypeRepository.lockById(1L)).thenReturn(Optional.of(dictType));
 
+        List<GlobalDictItem> items = List.of(new GlobalDictItem());
+        when(globalDictItemRepository.lockByTypeCode("gender")).thenReturn(items);
         domainService.updateGlobalType(1L, "sex", "性别枚举");
 
         verify(globalDictTypeRepository).update(dictType);
-        verify(globalDictItemRepository).changeTypeCode("gender", "sex");
+        verify(globalDictItemRepository).changeTypeCode(items, "sex");
     }
 
     @Test
@@ -66,8 +71,8 @@ class GlobalDictDomainServiceTests {
         GlobalDictType dictType = new GlobalDictType();
         dictType.setId(1L);
         dictType.setDictTypeCode("gender");
-        when(globalDictTypeRepository.findById(1L)).thenReturn(Optional.of(dictType));
-        when(globalDictItemRepository.countByTypeCode("gender")).thenReturn(1L);
+        when(globalDictTypeRepository.lockById(1L)).thenReturn(Optional.of(dictType));
+        when(globalDictItemRepository.lockByTypeCode("gender")).thenReturn(List.of(new GlobalDictItem()));
 
         assertThatThrownBy(() -> domainService.deleteGlobalType(1L))
                 .isInstanceOf(BizException.class)
@@ -76,7 +81,7 @@ class GlobalDictDomainServiceTests {
 
     @Test
     void updateGlobalItem_should_reject_missing_item() {
-        when(globalDictItemRepository.findById(99L)).thenReturn(Optional.empty());
+        when(globalDictItemRepository.lockByIds(List.of(99L))).thenReturn(List.of());
 
         assertThatThrownBy(() -> domainService.updateGlobalItem(
                 99L, "gender", "MALE", "男", null, null, null
@@ -87,7 +92,7 @@ class GlobalDictDomainServiceTests {
 
     @Test
     void createGlobalItem_should_reject_enum_owned_dictionary_code() {
-        when(globalDictTypeRepository.existsByCode("ENABLE_STATUS", null)).thenReturn(true);
+        when(globalDictTypeRepository.lockByCode("ENABLE_STATUS")).thenReturn(Optional.of(new GlobalDictType()));
         when(enumDictionaryPolicy.isEnumDictionary("ENABLE_STATUS")).thenReturn(true);
 
         assertThatThrownBy(() -> domainService.createGlobalItem(

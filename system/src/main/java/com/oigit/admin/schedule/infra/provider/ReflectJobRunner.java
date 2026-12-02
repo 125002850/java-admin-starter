@@ -1,5 +1,7 @@
 package com.oigit.admin.schedule.infra.provider;
 
+import com.oigit.admin.core.exception.BizException;
+import com.oigit.admin.schedule.enums.ScheduleErrorCode;
 import com.oigit.admin.schedule.infra.persistence.entity.ScheduleJobEntity;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -29,9 +31,22 @@ public class ReflectJobRunner implements JobRunner {
     }
 
     @Override
-    public void execute(ScheduleJobEntity job) throws Exception {
+    public void validateTarget(ScheduleJobEntity job) throws ReflectiveOperationException {
+        resolveTarget(job);
+    }
+
+    @Override
+    public void execute(ScheduleJobEntity job) throws ReflectiveOperationException {
+        Invocation invocation = resolveTarget(job);
+        invocation.method().invoke(invocation.bean());
+        log.info("Reflect job [{}] executed successfully", job.getJobCode());
+    }
+
+    private Invocation resolveTarget(ScheduleJobEntity job) throws NoSuchMethodException {
         String route = Objects.requireNonNull(job.getInvokeRoute(), "invokeRoute must not be null");
-        if (!allowedRoutes.contains(route)) throw new com.oigit.admin.core.exception.BizException(com.oigit.admin.schedule.enums.ScheduleErrorCode.JOB_EXECUTION_FAILED);
+        if (!allowedRoutes.contains(route)) {
+            throw new BizException(ScheduleErrorCode.JOB_EXECUTION_FAILED);
+        }
         String beanAndMethod = route.substring("bean://".length());
 
         int lastDot = beanAndMethod.lastIndexOf('.');
@@ -45,8 +60,9 @@ public class ReflectJobRunner implements JobRunner {
         String methodName = beanAndMethod.substring(lastDot + 1);
 
         Object bean = applicationContext.getBean(beanName);
-        Method method = bean.getClass().getMethod(methodName);
-        method.invoke(bean);
-        log.info("Reflect job [{}] executed successfully: {}.{}", job.getJobCode(), beanName, methodName);
+        return new Invocation(bean, bean.getClass().getMethod(methodName));
+    }
+
+    private record Invocation(Object bean, Method method) {
     }
 }

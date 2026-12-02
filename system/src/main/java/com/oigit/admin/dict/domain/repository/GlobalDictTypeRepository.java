@@ -11,7 +11,9 @@ public interface GlobalDictTypeRepository {
 
     boolean existsByCode(String dictTypeCode, Long excludeId);
 
-    Optional<GlobalDictType> findById(Long id);
+    Optional<GlobalDictType> lockById(Long id);
+
+    Optional<GlobalDictType> lockByCode(String dictTypeCode);
 
     void create(GlobalDictType dictType);
 

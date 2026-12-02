@@ -1,7 +1,15 @@
 package com.oigit.admin.core.audit;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.oigit.admin.core.exception.CommonErrorCode;
 import com.oigit.admin.core.logging.HttpLoggingProperties;
+import jakarta.servlet.http.HttpServletRequest;
+import org.springframework.web.context.request.RequestContextHolder;
+import org.springframework.web.context.request.ServletRequestAttributes;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicReference;
+import static org.mockito.Mockito.verifyNoInteractions;
 import com.oigit.admin.core.operator.OperatorContext;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
@@ -127,6 +135,38 @@ class OperationAuditFilterTests {
         })).doesNotThrowAnyException();
 
         assertThat(response.getContentAsString()).isEqualTo("business-ok");
+    }
+
+    @Test
+    void deferredAuditUsesOriginalSanitizedRequestAndWritesOnlyTheExecutionResult() throws Exception {
+        MockHttpServletRequest request = auditedJsonRequest("{\"password\":\"secret\",\"id\":7}");
+        request.setRemoteAddr("10.0.0.9");
+        request.addHeader("X-Forwarded-For", "192.0.2.9");
+        request.setAttribute(OperatorContext.REQUEST_ATTRIBUTE_OPERATOR_ID, 8L);
+        MDC.put(TRACE_ID_MDC_KEY, "deferred-trace");
+        var deferred = new AtomicReference<OperationAuditFilter.DeferredAudit>();
+
+        filter.doFilter(request, new MockHttpServletResponse(), (wrapped, response) -> {
+            wrapped.getInputStream().readAllBytes();
+            RequestContextHolder.setRequestAttributes(new ServletRequestAttributes((HttpServletRequest) wrapped));
+            try {
+                deferred.set(filter.deferCurrentRequest());
+            } finally {
+                RequestContextHolder.resetRequestAttributes();
+            }
+            wrapped.setAttribute(RESULT_CODE, 200);
+        });
+
+        verifyNoInteractions(writer);
+        CompletableFuture.runAsync(() -> deferred.get().complete(CommonErrorCode.FAILED))
+                .get(5, TimeUnit.SECONDS);
+        OperationAuditCommand command = capturedCommand();
+        assertThat(command.resultStatus()).isEqualTo(OperationAuditResultStatus.FAILED);
+        assertThat(command.resultCode()).isEqualTo(CommonErrorCode.FAILED.getCode());
+        assertThat(command.operatorId()).isEqualTo(8L);
+        assertThat(command.traceId()).isEqualTo("deferred-trace");
+        assertThat(command.clientIp()).isEqualTo("10.0.0.9");
+        assertThat(command.requestParams()).contains("\"id\":7", "\"password\":\"***\"").doesNotContain("secret");
     }
 
     private MockHttpServletRequest auditedJsonRequest(String body) {

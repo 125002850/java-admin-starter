@@ -7,17 +7,16 @@ import com.oigit.admin.dict.domain.model.GlobalDictItem;
 import java.util.Collection;
 import java.util.List;
 import java.util.Map;
-import java.util.Optional;
 
 public interface GlobalDictItemRepository {
 
     boolean existsByTypeAndCode(String dictTypeCode, String dictItemCode, Long excludeId);
 
-    Optional<GlobalDictItem> findById(Long id);
+    List<GlobalDictItem> lockByIds(Collection<Long> ids);
 
-    List<GlobalDictItem> findByIds(Collection<Long> ids);
+    List<GlobalDictItem> lockByTypeCode(String dictTypeCode);
 
-    long countByTypeCode(String dictTypeCode);
+    boolean lockEnabledItem(String dictTypeCode, String dictItemCode);
 
     void create(GlobalDictItem dictItem);
 
@@ -27,7 +26,7 @@ public interface GlobalDictItemRepository {
 
     void deleteByIds(List<Long> ids);
 
-    void changeTypeCode(String oldTypeCode, String newTypeCode);
+    void changeTypeCode(List<GlobalDictItem> lockedItems, String newTypeCode);
 
     DictPage<GlobalDictItem> page(QueryAst queryAst);
 
