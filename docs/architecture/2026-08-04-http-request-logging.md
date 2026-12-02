@@ -36,7 +36,8 @@ TraceIdFilter
 
 - `TraceIdFilter` 先建立 MDC，日志过滤器始终能读取 traceId。
 - 日志过滤器包裹网关操作人过滤器，因此网关返回的 400 也能产生完成日志。
-- userId 记录网关透传的 `X-User-Id`；业务身份与审计仍以 `OperatorContext` 为准。
+- `userId` 读取 `GatewayOperatorFilter` 写入的请求属性 `OperatorContext.REQUEST_ATTRIBUTE_OPERATOR_ID`。身份缺失或网关拒绝非法身份头时显示 `-`。
+- 客户端 IP 通过 `ClientIpResolver` 解析。未配置解析器时记录 TCP 对端地址。解析器仅在直连对端属于可信代理时使用转发头。
 - 请求结束后由原有过滤器清理 MDC 和操作人 ThreadLocal。
 
 ## 数据安全与内存边界

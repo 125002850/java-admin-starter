@@ -1,9 +1,14 @@
 package com.oigit.admin.boot.logging;
 
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.oigit.admin.core.logging.HttpLoggingProperties;
+import com.oigit.admin.core.logging.HttpRequestLoggingFilter;
+import com.oigit.admin.core.operator.ClientIpResolver;
 import com.oigit.admin.core.web.R;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.support.DefaultListableBeanFactory;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.context.TestConfiguration;
@@ -12,6 +17,8 @@ import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Import;
 import org.springframework.http.MediaType;
+import org.springframework.mock.web.MockHttpServletRequest;
+import org.springframework.mock.web.MockHttpServletResponse;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -46,8 +53,13 @@ class HttpRequestLoggingFilterTests {
                         .queryParam("keyword", "erp")
                         .queryParam("access_token", "query-secret")
                         .header("X-Trace-Id", "trace-http-log-1")
-                        .header("X-User-Id", "10001")
+                        .header("X-User-Id", "0010001")
                         .header("X-Forwarded-For", "10.0.0.8, 10.0.0.9")
+                        .header("X-Real-IP", "10.0.0.10")
+                        .with(request -> {
+                            request.setRemoteAddr("203.0.113.10");
+                            return request;
+                        })
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"name\":\"export\",\"password\":\"request-secret\",\"mobile\":\"13800138000\"}"))
                 .andExpect(status().isOk());
@@ -58,14 +70,15 @@ class HttpRequestLoggingFilterTests {
                 .contains("| uri     : /test/http-log")
                 .contains("| traceId : trace-http-log-1")
                 .contains("| userId  : 10001")
-                .contains("| ip      : 10.0.0.8")
+                .contains("| ip      : 203.0.113.10")
                 .contains("| query   : keyword=erp&access_token=***")
                 .contains("\"password\":\"***\"")
                 .contains("\"mobile\":\"***\"")
                 .contains("\"accessToken\":\"***\"")
                 .contains("| status  : 200")
                 .containsPattern("\\| cost    : \\d+ms")
-                .doesNotContain("request-secret", "response-secret", "13800138000", "query-secret");
+                .doesNotContain("request-secret", "response-secret", "13800138000", "query-secret",
+                        "10.0.0.8", "10.0.0.10");
     }
 
     @Test
@@ -79,8 +92,24 @@ class HttpRequestLoggingFilterTests {
 
         assertThat(output.getOut())
                 .contains("| traceId : trace-http-log-invalid-user")
-                .contains("| userId  : not-a-number")
+                .contains("| userId  : -")
                 .contains("| status  : 400");
+    }
+
+    @Test
+    void shouldUseConfiguredClientIpResolver(CapturedOutput output) throws Exception {
+        DefaultListableBeanFactory beanFactory = new DefaultListableBeanFactory();
+        beanFactory.registerSingleton("clientIpResolver", (ClientIpResolver) request -> "198.51.100.20");
+        HttpRequestLoggingFilter filter = new HttpRequestLoggingFilter(
+                new HttpLoggingProperties(), new ObjectMapper(), beanFactory.getBeanProvider(ClientIpResolver.class));
+        MockHttpServletRequest request = new MockHttpServletRequest("POST", "/test/http-log");
+        request.addHeader("X-Forwarded-For", "198.51.100.99");
+
+        filter.doFilter(request, new MockHttpServletResponse(), (req, res) -> { });
+
+        assertThat(output.getOut())
+                .contains("| ip      : 198.51.100.20")
+                .doesNotContain("198.51.100.99");
     }
 
     @Test
