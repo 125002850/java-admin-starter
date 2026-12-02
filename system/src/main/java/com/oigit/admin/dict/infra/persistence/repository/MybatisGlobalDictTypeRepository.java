@@ -37,8 +37,17 @@ public class MybatisGlobalDictTypeRepository implements GlobalDictTypeRepository
     }
 
     @Override
-    public Optional<GlobalDictType> findById(Long id) {
-        return Optional.ofNullable(persistenceService.getById(id)).map(this::toDomain);
+    public Optional<GlobalDictType> lockById(Long id) {
+        return Optional.ofNullable(persistenceService.getOne(Wrappers.<GlobalDictTypeEntity>lambdaQuery()
+                .eq(GlobalDictTypeEntity::getId, id)
+                .last("FOR UPDATE"))).map(this::toDomain);
+    }
+
+    @Override
+    public Optional<GlobalDictType> lockByCode(String dictTypeCode) {
+        return Optional.ofNullable(persistenceService.getOne(Wrappers.<GlobalDictTypeEntity>lambdaQuery()
+                .eq(GlobalDictTypeEntity::getDictTypeCode, dictTypeCode)
+                .last("FOR UPDATE"))).map(this::toDomain);
     }
 
     @Override
@@ -53,7 +62,9 @@ public class MybatisGlobalDictTypeRepository implements GlobalDictTypeRepository
     @Override
     public void update(GlobalDictType dictType) {
         try {
-            persistenceService.updateById(toEntity(dictType));
+            if (!persistenceService.updateById(toEntity(dictType))) {
+                throw new BizException(DictErrorCode.GLOBAL_DICT_CONCURRENT_MODIFICATION);
+            }
         } catch (DuplicateKeyException ignored) {
             throw new BizException(DictErrorCode.GLOBAL_DICT_TYPE_CODE_DUPLICATED);
         }

@@ -55,3 +55,20 @@ SSO 模板不包含工作日历业务能力，不注册 `workcalendar` 能力包
 - `core/http` 的代理配置为 `platform.http.proxy.http-url/https-url/no-proxy`；默认沿用系统 ProxySelector，loopback 始终直连，配置 URL 不允许内联凭据。
 - 错误码可以覆盖 `getHttpStatus()`；默认仍为 200，`ErrorCodeDetail` 保留基础错误码的 HTTP 语义。
 - Flyway 失败诊断只记录文件、行号、SQLState、错误码和有界脱敏原因，不自动 repair 或重试。
+
+
+## 调度目标与执行审计
+
+调度器在注册 Cron 或立即触发前检查本机 Bean 的白名单、装配与无参方法，以及 HTTP 路由的白名单。目标不可用时跳过 Cron 注册，手动触发返回 `3005013`。任务配置与运行中的执行记录保留。手动触发成功受理后，操作审计按任务执行结果写入，并使用触发请求的身份、可信代理 IP、TraceId 和脱敏参数。排队被拒绝时仍记录原 HTTP 请求结果。
+
+## 保护全局字典引用
+
+- 业务写入事务内先调用 `DictAppService.requireEnabledItemForReference(typeCode, itemCode)` 获取字典项锁，再保存引用。同一事务操作多个字典项时应使用稳定的加锁顺序。
+- 引用存储方提供 `GlobalDictItemReferenceChecker` Bean，按字典类型批量查询编码是否存在引用。检查应读取当前事务内可见的最新数据，例如使用带参数绑定的锁定读取。字典停用、迁移编码和删除均在持锁期间调用检查器。显示名称、说明及排序仍可调整。
+- [引用保护集成测试](../boot/src/test/java/com/oigit/admin/boot/mybatis/GlobalDictReferenceIntegrationTests.java) 演示引用事务和字典停用如何协调。
+
+## 大批量多工作表导出
+
+[可运行示例](../boot/src/test/java/com/oigit/admin/boot/mybatis/CursorWorkbookExportExampleTests.java) 在 `WorkbookExportHandler.renderWorkbook` 的只读可重复读事务内消费所有工作表的行源。每张表按唯一 ID 基于游标分批读取，SQL 只取导出所需列。事务结束后由导出中心上传文件、记录结果。
+
+示例可用 `mvn -pl boot -am -Dtest=CursorWorkbookExportExampleTests test` 运行，也纳入隔离 MySQL 8 验证。业务接入时按实际行数配置批大小和索引。需要名称翻译时按批处理；对输出文本使用现有 XLSX renderer。

@@ -1,6 +1,7 @@
 package com.oigit.admin.core.audit;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.oigit.admin.core.exception.ErrorCode;
 import com.oigit.admin.core.logging.HttpLogSanitizer;
 import com.oigit.admin.core.logging.HttpLoggingProperties;
 import com.oigit.admin.core.operator.OperatorContext;
@@ -20,8 +21,11 @@ import org.springframework.http.HttpMethod;
 import org.springframework.lang.NonNull;
 import org.springframework.stereotype.Component;
 import org.springframework.util.StringUtils;
+import org.springframework.web.context.request.RequestContextHolder;
+import org.springframework.web.context.request.ServletRequestAttributes;
 import org.springframework.web.filter.OncePerRequestFilter;
 import org.springframework.web.util.ContentCachingRequestWrapper;
+import org.springframework.web.util.WebUtils;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -115,39 +119,100 @@ public class OperationAuditFilter extends OncePerRequestFilter {
                 httpStatus = HttpServletResponse.SC_INTERNAL_SERVER_ERROR;
             }
             Integer resultCode = integerAttribute(request, RESULT_CODE);
-            boolean success = httpStatus < HttpServletResponse.SC_BAD_REQUEST
-                    && resultCode != null
-                    && resultCode == SUCCESS_CODE;
-            String resultMessage = stringAttribute(request, RESULT_MESSAGE);
-            long durationMs = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - startedAt);
-            writer.write(new OperationAuditCommand(
-                    bounded(metadata.moduleCode(), 100),
-                    bounded(metadata.moduleName(), 128),
-                    metadata.action(),
-                    bounded(metadata.description(), 255),
-                    (Long) request.getAttribute(OperatorContext.REQUEST_ATTRIBUTE_OPERATOR_ID),
-                    bounded(stringAttribute(request, "audit.operator.username"), 128),
-                    bounded(stringAttribute(request, "audit.operator.realName"), 128),
-                    bounded(request.getMethod(), 16),
-                    bounded(request.getRequestURI(), 512),
-                    bounded(clientIp(request), 64),
-                    bounded(MDC.get(TRACE_ID_MDC_KEY), 128),
-                    requestParams(request),
-                    success ? OperationAuditResultStatus.SUCCESS : OperationAuditResultStatus.FAILED,
-                    httpStatus,
-                    resultCode,
-                    success ? null : bounded(defaultErrorMessage(resultMessage), 1000),
-                    durationMs,
-                    operationTime
-            ));
+            write(captureRequest(request, metadata), httpStatus, resultCode,
+                    stringAttribute(request, RESULT_MESSAGE), startedAt, operationTime);
         } catch (Exception exception) {
             log.error("Failed to persist operation audit log for {} {}", request.getMethod(),
                     request.getRequestURI(), exception);
         }
     }
 
-    private String requestParams(ContentCachingRequestWrapper request) {
-        String query = sanitizer.sanitizeQuery(request.getQueryString());
+    /** Captures the authenticated request before queuing work. No servlet data crosses threads. */
+    public DeferredAudit deferCurrentRequest() {
+        HttpServletRequest request = currentRequest();
+        if (writer == null || request == null
+                || !(request.getAttribute(METADATA) instanceof OperationAuditMetadata metadata)) {
+            return null;
+        }
+        try {
+            DeferredAudit deferred = new DeferredAudit(captureRequest(request, metadata));
+            request.removeAttribute(METADATA);
+            return deferred;
+        } catch (RuntimeException exception) {
+            log.error("Failed to capture deferred operation audit for {}", request.getRequestURI(), exception);
+            return null;
+        }
+    }
+
+    public final class DeferredAudit {
+        private final AuditRequest request;
+        private final long startedAt = System.nanoTime();
+        private final LocalDateTime operationTime = LocalDateTime.now();
+
+        private DeferredAudit(AuditRequest request) {
+            this.request = request;
+        }
+
+        public void restoreRequestAudit() {
+            HttpServletRequest current = currentRequest();
+            if (current != null) {
+                current.setAttribute(METADATA, request.metadata());
+            }
+        }
+
+        public void complete(ErrorCode failure) {
+            try {
+                write(request, HttpServletResponse.SC_OK, failure == null ? SUCCESS_CODE : failure.getCode(),
+                        failure == null ? null : failure.getMsg(), startedAt, operationTime);
+            } catch (RuntimeException exception) {
+                log.error("Failed to persist deferred operation audit for {}", request.path(), exception);
+            }
+        }
+    }
+
+    private static HttpServletRequest currentRequest() {
+        return RequestContextHolder.getRequestAttributes() instanceof ServletRequestAttributes attributes
+                ? attributes.getRequest() : null;
+    }
+
+    private AuditRequest captureRequest(HttpServletRequest request, OperationAuditMetadata metadata) {
+        return new AuditRequest(metadata,
+                (Long) request.getAttribute(OperatorContext.REQUEST_ATTRIBUTE_OPERATOR_ID),
+                bounded(stringAttribute(request, "audit.operator.username"), 128),
+                bounded(stringAttribute(request, "audit.operator.realName"), 128),
+                bounded(request.getMethod(), 16),
+                bounded(request.getRequestURI(), 512),
+                bounded(clientIp(request), 64),
+                bounded(MDC.get(TRACE_ID_MDC_KEY), 128),
+                requestParams(request));
+    }
+
+    private void write(AuditRequest request, int status, Integer code, String message,
+            long startedAt, LocalDateTime operationTime) {
+        OperationAuditMetadata metadata = request.metadata();
+        boolean success = status < HttpServletResponse.SC_BAD_REQUEST && code != null && code == SUCCESS_CODE;
+        writer.write(new OperationAuditCommand(
+                bounded(metadata.moduleCode(), 100),
+                bounded(metadata.moduleName(), 128),
+                metadata.action(),
+                bounded(metadata.description(), 255),
+                request.operatorId(), request.username(), request.realName(),
+                request.method(), request.path(), request.clientIp(), request.traceId(), request.params(),
+                success ? OperationAuditResultStatus.SUCCESS : OperationAuditResultStatus.FAILED,
+                status, code, success ? null : bounded(defaultErrorMessage(message), 1000),
+                TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - startedAt), operationTime));
+    }
+
+    private record AuditRequest(OperationAuditMetadata metadata, Long operatorId, String username,
+            String realName, String method, String path, String clientIp, String traceId, String params) {
+    }
+
+    private String requestParams(HttpServletRequest httpRequest) {
+        String query = sanitizer.sanitizeQuery(httpRequest.getQueryString());
+        ContentCachingRequestWrapper request = WebUtils.getNativeRequest(httpRequest, ContentCachingRequestWrapper.class);
+        if (request == null) {
+            return boundedUtf8(query, MAX_REQUEST_PARAMS_BYTES);
+        }
         byte[] body = request.getContentAsByteArray();
         boolean truncated = body.length > MAX_REQUEST_PARAMS_BYTES;
         String sanitizedBody = sanitizer.sanitizeBody(

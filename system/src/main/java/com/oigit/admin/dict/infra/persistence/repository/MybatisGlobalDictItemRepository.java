@@ -2,6 +2,7 @@ package com.oigit.admin.dict.infra.persistence.repository;
 
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.baomidou.mybatisplus.core.toolkit.Wrappers;
+import com.oigit.admin.core.enums.EnableStatusEnum;
 import com.oigit.admin.core.exception.BizException;
 import com.oigit.admin.core.query.ast.QueryAst;
 import com.oigit.admin.dict.domain.model.DictPage;
@@ -18,7 +19,6 @@ import java.util.Collection;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Optional;
 
 @Repository
 public class MybatisGlobalDictItemRepository implements GlobalDictItemRepository {
@@ -41,22 +41,32 @@ public class MybatisGlobalDictItemRepository implements GlobalDictItemRepository
     }
 
     @Override
-    public Optional<GlobalDictItem> findById(Long id) {
-        return Optional.ofNullable(persistenceService.getById(id)).map(this::toDomain);
-    }
-
-    @Override
-    public List<GlobalDictItem> findByIds(Collection<Long> ids) {
-        if (ids == null || ids.isEmpty()) {
+    public List<GlobalDictItem> lockByIds(Collection<Long> ids) {
+        if (ids.isEmpty()) {
             return List.of();
         }
-        return persistenceService.listByIds(ids).stream().map(this::toDomain).toList();
+        return persistenceService.list(Wrappers.<GlobalDictItemEntity>lambdaQuery()
+                .in(GlobalDictItemEntity::getId, ids.stream().distinct().sorted().toList())
+                .orderByAsc(GlobalDictItemEntity::getId)
+                .last("FOR UPDATE")).stream().map(this::toDomain).toList();
     }
 
     @Override
-    public long countByTypeCode(String dictTypeCode) {
-        return persistenceService.count(Wrappers.<GlobalDictItemEntity>lambdaQuery()
-                .eq(GlobalDictItemEntity::getDictTypeCode, dictTypeCode));
+    public List<GlobalDictItem> lockByTypeCode(String dictTypeCode) {
+        return persistenceService.list(Wrappers.<GlobalDictItemEntity>lambdaQuery()
+                .eq(GlobalDictItemEntity::getDictTypeCode, dictTypeCode)
+                .orderByAsc(GlobalDictItemEntity::getId)
+                .last("FOR UPDATE")).stream().map(this::toDomain).toList();
+    }
+
+    @Override
+    public boolean lockEnabledItem(String dictTypeCode, String dictItemCode) {
+        return persistenceService.getOne(Wrappers.<GlobalDictItemEntity>lambdaQuery()
+                .select(GlobalDictItemEntity::getId)
+                .eq(GlobalDictItemEntity::getDictTypeCode, dictTypeCode)
+                .eq(GlobalDictItemEntity::getDictItemCode, dictItemCode)
+                .eq(GlobalDictItemEntity::getStatus, EnableStatusEnum.ENABLE)
+                .last("FOR UPDATE")) != null;
     }
 
     @Override
@@ -71,7 +81,7 @@ public class MybatisGlobalDictItemRepository implements GlobalDictItemRepository
     @Override
     public void update(GlobalDictItem dictItem) {
         try {
-            persistenceService.updateById(toEntity(dictItem));
+            updateLockedItem(toEntity(dictItem));
         } catch (DuplicateKeyException ignored) {
             throw new BizException(DictErrorCode.GLOBAL_DICT_ITEM_CODE_DUPLICATED);
         }
@@ -84,23 +94,27 @@ public class MybatisGlobalDictItemRepository implements GlobalDictItemRepository
 
     @Override
     public void deleteByIds(List<Long> ids) {
-        persistenceService.removeByIds(ids);
+        if (persistenceService.getBaseMapper().deleteByIds(ids) != ids.size()) {
+            throw new BizException(DictErrorCode.GLOBAL_DICT_CONCURRENT_MODIFICATION);
+        }
     }
 
     @Override
-    public void changeTypeCode(String oldTypeCode, String newTypeCode) {
-        List<GlobalDictItemEntity> items = persistenceService.list(
-                Wrappers.<GlobalDictItemEntity>lambdaQuery()
-                        .eq(GlobalDictItemEntity::getDictTypeCode, oldTypeCode)
-                        .orderByAsc(GlobalDictItemEntity::getId)
-        );
+    public void changeTypeCode(List<GlobalDictItem> lockedItems, String newTypeCode) {
         try {
-            for (GlobalDictItemEntity item : items) {
-                item.setDictTypeCode(newTypeCode);
-                persistenceService.updateById(item);
+            for (GlobalDictItem item : lockedItems) {
+                GlobalDictItemEntity entity = toEntity(item);
+                entity.setDictTypeCode(newTypeCode);
+                updateLockedItem(entity);
             }
         } catch (DuplicateKeyException ignored) {
             throw new BizException(DictErrorCode.GLOBAL_DICT_TYPE_CODE_CONFLICT_WITH_ITEMS);
+        }
+    }
+
+    private void updateLockedItem(GlobalDictItemEntity item) {
+        if (!persistenceService.updateById(item)) {
+            throw new BizException(DictErrorCode.GLOBAL_DICT_CONCURRENT_MODIFICATION);
         }
     }
 

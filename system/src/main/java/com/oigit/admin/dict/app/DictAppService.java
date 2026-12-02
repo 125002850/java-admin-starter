@@ -28,6 +28,8 @@ import com.oigit.admin.dict.domain.repository.GlobalDictItemRepository;
 import com.oigit.admin.dict.domain.repository.GlobalDictTypeRepository;
 import com.oigit.admin.dict.domain.service.GlobalDictDomainService;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Isolation;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.util.List;
@@ -76,12 +78,12 @@ public class DictAppService {
                 .collect(Collectors.toList()), page.total());
     }
 
-    @Transactional
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     public void updateGlobalType(GlobalDictTypeUpdateReqDTO reqDTO) {
         globalDictDomainService.updateGlobalType(reqDTO.getId(), reqDTO.getDictTypeCode(), reqDTO.getDictTypeName());
     }
 
-    @Transactional
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     public void deleteGlobalType(GlobalDictTypeDeleteReqDTO reqDTO) {
         globalDictDomainService.deleteGlobalType(reqDTO.getId());
     }
@@ -91,14 +93,20 @@ public class DictAppService {
         globalDictDomainService.createGlobalItem(reqDTO.getDictTypeCode(), reqDTO.getDictItemCode(), reqDTO.getDictItemName(), reqDTO.getSortOrder(), reqDTO.getRemark(), reqDTO.getStatus());
     }
 
-    @Transactional
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     public void updateGlobalItem(GlobalDictItemUpdateReqDTO reqDTO) {
         globalDictDomainService.updateGlobalItem(reqDTO.getId(), reqDTO.getDictTypeCode(), reqDTO.getDictItemCode(), reqDTO.getDictItemName(), reqDTO.getSortOrder(), reqDTO.getRemark(), reqDTO.getStatus());
     }
 
-    @Transactional
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     public void deleteGlobalItem(GlobalDictItemDeleteReqDTO reqDTO) {
         globalDictDomainService.deleteGlobalItems(reqDTO.getIds());
+    }
+
+    /** Call within the transaction that persists the reference. */
+    @Transactional(propagation = Propagation.MANDATORY)
+    public void requireEnabledItemForReference(String dictTypeCode, String dictItemCode) {
+        globalDictDomainService.requireEnabledItemForReference(dictTypeCode, dictItemCode);
     }
 
     @Transactional(readOnly = true)

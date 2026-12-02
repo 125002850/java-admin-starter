@@ -31,12 +31,14 @@ public class HttpJobRunner implements JobRunner {
         return route != null && (route.startsWith("https://") || route.startsWith("http://"));
     }
 
+    @Override
+    public void validateTarget(ScheduleJobEntity job) {
+        allowedUri(job);
+    }
+
+    @Override
     public void execute(ScheduleJobEntity job) throws Exception {
-        URI uri = URI.create(job.getInvokeRoute());
-        String origin = uri.getScheme() + "://" + uri.getRawAuthority();
-        if (uri.getUserInfo() != null || uri.getHost() == null || !allowedOrigins.contains(origin)) {
-            throw new BizException(ScheduleErrorCode.JOB_EXECUTION_FAILED);
-        }
+        URI uri = allowedUri(job);
         var pending = ScheduleRequestLogCollector.start("POST", uri.toString(), null, new byte[0], "application/json");
         OutboundHttpResponse response;
         try {
@@ -51,5 +53,14 @@ public class HttpJobRunner implements JobRunner {
         if (response.statusCode() < 200 || response.statusCode() >= 300) {
             throw new BizException(ScheduleErrorCode.JOB_EXECUTION_FAILED);
         }
+    }
+
+    private URI allowedUri(ScheduleJobEntity job) {
+        URI uri = URI.create(job.getInvokeRoute());
+        String origin = uri.getScheme() + "://" + uri.getRawAuthority();
+        if (uri.getUserInfo() != null || uri.getHost() == null || !allowedOrigins.contains(origin)) {
+            throw new BizException(ScheduleErrorCode.JOB_EXECUTION_FAILED);
+        }
+        return uri;
     }
 }

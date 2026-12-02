@@ -117,6 +117,7 @@ verify_jdbc="jdbc:mysql://127.0.0.1:$verify_port/$verify_database?useSSL=false&a
 # 不接受调用环境的数据源或外部 Spring 配置，测试库属于本次新建容器。
 unset SPRING_APPLICATION_JSON SPRING_CONFIG_LOCATION SPRING_CONFIG_ADDITIONAL_LOCATION SPRING_PROFILES_ACTIVE
 export SCHEDULE_MIGRATION_TEST_URL="${verify_jdbc/$verify_database/oig_schedule_upgrade}"
+export JAVA_ADMIN_STARTER_TEST_LOGIC_DELETE_VALUE="CAST(UNIX_TIMESTAMP(NOW(6)) * 1000000 AS UNSIGNED)"
 export JAVA_ADMIN_STARTER_DATASOURCE_URL="$verify_jdbc"
 export JAVA_ADMIN_STARTER_DATASOURCE_USERNAME=root
 export JAVA_ADMIN_STARTER_DATASOURCE_PASSWORD="$verify_password"
@@ -127,7 +128,7 @@ echo "MySQL 已就绪（127.0.0.1:${verify_port}），执行全量迁移及结�
 echo "Maven 日志：$verify_logs/maven.log"
 if (
     cd "$verify_source"
-    mvn -B -pl boot -am -Dtest=FlywaySmokeTests,ScheduleExecutionIntegrationTests,ScheduleSnapshotMigrationTests \
+    mvn -B -pl boot -am -Dtest=FlywaySmokeTests,ScheduleExecutionIntegrationTests,ScheduleSnapshotMigrationTests,LogicalDeleteConfigurationTests,GlobalDictReferenceIntegrationTests,CursorWorkbookExportExampleTests \
         "-Dspring.datasource.url=$verify_jdbc" "-Dspring.datasource.hikari.jdbc-url=$verify_jdbc" -Dspring.datasource.username=root \
         "-Dspring.datasource.password=$verify_password" -Dspring.datasource.driver-class-name=com.mysql.cj.jdbc.Driver \
         "-Dspring.flyway.url=$verify_jdbc" -Dspring.flyway.user=root "-Dspring.flyway.password=$verify_password" \

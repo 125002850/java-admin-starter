@@ -1,7 +1,10 @@
 package com.oigit.admin.schedule.infra.scheduling;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
+import com.oigit.admin.core.audit.OperationAuditFilter;
 import com.oigit.admin.core.enums.EnableStatusEnum;
+import com.oigit.admin.core.exception.BizException;
+import com.oigit.admin.schedule.enums.ScheduleErrorCode;
 import com.oigit.admin.schedule.infra.persistence.entity.ScheduleJobEntity;
 import com.oigit.admin.schedule.infra.persistence.service.ScheduleJobLogService;
 import com.oigit.admin.schedule.infra.persistence.mapper.ScheduleJobMapper;
@@ -34,6 +37,7 @@ public class ScheduleJobManager implements com.oigit.admin.schedule.domain.gatew
     private final ScheduleJobLogService jobLogService;
     private final List<JobRunner> runners;
     private final ScheduleRequestLogCollector requestLogs;
+    private final OperationAuditFilter operationAudit;
     private final Map<String, ScheduledFuture<?>> futures = new ConcurrentHashMap<>();
 
     public ScheduleJobManager(
@@ -42,12 +46,14 @@ public class ScheduleJobManager implements com.oigit.admin.schedule.domain.gatew
             ScheduleJobLogService jobLogService,
             List<JobRunner> runners,
             ScheduleRequestLogCollector requestLogs,
+            OperationAuditFilter operationAudit,
             @org.springframework.beans.factory.annotation.Value("${platform.schedule.time-zone:Asia/Shanghai}") String timeZone) {
         this.taskScheduler = taskScheduler;
         this.scheduleJobMapper = scheduleJobMapper;
         this.jobLogService = jobLogService;
         this.runners = runners;
         this.requestLogs = requestLogs;
+        this.operationAudit = operationAudit;
         this.zone = TimeZone.getTimeZone(java.time.ZoneId.of(timeZone));
     }
 
@@ -73,10 +79,14 @@ public class ScheduleJobManager implements com.oigit.admin.schedule.domain.gatew
         }
 
         cancelEntity(job.getJobCode());
+        JobRunner runner = availableRunner(job);
+        if (runner == null) {
+            return;
+        }
 
         try {
             CronTrigger trigger = new CronTrigger(cron, zone);
-            Runnable task = () -> executeJob(job);
+            Runnable task = () -> executeJob(job, runner);
             ScheduledFuture<?> future = taskScheduler.schedule(task, trigger);
             futures.put(job.getJobCode(), future);
             log.info("ScheduleJobManager scheduled job [{}] with cron [{}]", job.getJobCode(), cron);
@@ -93,29 +103,56 @@ public class ScheduleJobManager implements com.oigit.admin.schedule.domain.gatew
         }
     }
 
-    private void triggerEntity(ScheduleJobEntity job) {
-        log.info("ScheduleJobManager triggering job [{}] immediately", job.getJobCode());
-        taskScheduler.execute(() -> executeJob(job));
+    private JobRunner availableRunner(ScheduleJobEntity job) {
+        try {
+            for (JobRunner runner : runners) {
+                if (runner.supports(job.getInvokeRoute())) {
+                    runner.validateTarget(job);
+                    return runner;
+                }
+            }
+            log.warn("No scheduler runner available for job [{}]", job.getJobCode());
+        } catch (Exception exception) {
+            log.warn("Scheduler target unavailable for job [{}]: {}", job.getJobCode(),
+                    exception.getClass().getSimpleName());
+        }
+        return null;
     }
 
-    private void executeJob(ScheduleJobEntity job) {
+    private void triggerEntity(ScheduleJobEntity job, JobRunner runner) {
+        log.info("ScheduleJobManager triggering job [{}] immediately", job.getJobCode());
+        OperationAuditFilter.DeferredAudit audit = operationAudit.deferCurrentRequest();
+        try {
+            taskScheduler.execute(() -> {
+                boolean success = false;
+                try {
+                    success = executeJob(job, runner);
+                } finally {
+                    if (audit != null) {
+                        audit.complete(success ? null : ScheduleErrorCode.JOB_EXECUTION_FAILED);
+                    }
+                }
+            });
+        } catch (RuntimeException exception) {
+            if (audit != null) {
+                audit.restoreRequestAudit();
+            }
+            throw exception;
+        }
+    }
+
+    private boolean executeJob(ScheduleJobEntity job, JobRunner runner) {
         Long executionId;
         try {
             executionId = jobLogService.startExecution(job);
         } catch (RuntimeException exception) {
             log.error("Failed to start execution log for [{}]", job.getJobCode(), exception);
-            return;
+            return false;
         }
         String failure = null;
         var requestScope = requestLogs.open(job.getJobCode(), executionId);
         try (requestScope) {
-            JobRunner runner = runners.stream()
-                    .filter(r -> r.supports(job.getInvokeRoute())).findFirst().orElse(null);
-            if (runner == null) {
-                failure = "不支持的调用路由: " + job.getInvokeRoute();
-            } else {
-                runner.execute(job);
-            }
+            runner.execute(job);
         } catch (Exception exception) {
             failure = org.springframework.util.StringUtils.hasText(exception.getMessage())
                     ? exception.getMessage() : exception.getClass().getSimpleName();
@@ -130,6 +167,7 @@ public class ScheduleJobManager implements com.oigit.admin.schedule.domain.gatew
             // 完成日志落库失败不重新执行已完成的业务。
             log.error("Failed to finish execution log [{}] for [{}]", executionId, job.getJobCode(), exception);
         }
+        return failure == null;
     }
 
     private String resolveCron(ScheduleJobEntity job) {
@@ -148,7 +186,11 @@ public class ScheduleJobManager implements com.oigit.admin.schedule.domain.gatew
     }
     public void triggerJob(com.oigit.admin.schedule.domain.model.ScheduleJob job) {
         var entity = com.oigit.admin.schedule.infra.persistence.repository.ScheduleModelMapper.toEntity(job);
-        afterCommit(() -> triggerEntity(entity));
+        JobRunner runner = availableRunner(entity);
+        if (runner == null) {
+            throw new BizException(ScheduleErrorCode.JOB_TARGET_UNAVAILABLE);
+        }
+        afterCommit(() -> triggerEntity(entity, runner));
     }
     public void cancelJob(String code) { afterCommit(() -> cancelEntity(code)); }
     private void afterCommit(Runnable action) {

@@ -6,5 +6,9 @@ public interface JobRunner {
 
     boolean supports(String invokeRoute);
 
+    /** Checks local configuration without invoking the target. */
+    default void validateTarget(ScheduleJobEntity job) throws Exception {
+    }
+
     void execute(ScheduleJobEntity job) throws Exception;
 }

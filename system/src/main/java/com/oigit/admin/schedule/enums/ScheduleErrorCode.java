@@ -11,7 +11,8 @@ public enum ScheduleErrorCode implements ErrorCode {
     JOB_EXECUTION_FAILED(3005005, "定时任务执行失败"),
     JOB_DISABLED_TRIGGER_DENIED(3005006, "禁用状态的任务无法触发立即执行"),
     JOB_ENABLED_DELETE_DENIED(3005007, "请先禁用任务后再删除"),
-    JOB_VERSION_CONFLICT(3005008, "任务已被其他操作修改，请刷新后重试");
+    JOB_VERSION_CONFLICT(3005008, "任务已被其他操作修改，请刷新后重试"),
+    JOB_TARGET_UNAVAILABLE(3005013, "本实例的任务执行入口不可用，请检查任务路由和部署配置");
 
     public static ErrorCode cronRequired() {
         return new com.oigit.admin.core.exception.ErrorCodeDetail(JOB_CRON_INVALID, "Cron 表达式不能为空");

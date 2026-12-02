@@ -72,12 +72,15 @@ class MybatisGlobalDictRepositoryTests {
     void itemRepository_should_translate_duplicate_key_when_type_code_changes() {
         MybatisGlobalDictItemRepository repository =
                 new MybatisGlobalDictItemRepository(globalDictItemPersistenceService);
-        when(globalDictItemPersistenceService.list(anyItemWrapper()))
-                .thenReturn(List.of(item(21L, "gender", "MALE", "男")));
+        GlobalDictItem locked = new GlobalDictItem();
+        locked.setId(21L);
+        locked.setDictTypeCode("gender");
+        locked.setDictItemCode("MALE");
+        locked.setDictItemName("男");
         when(globalDictItemPersistenceService.updateById(any()))
                 .thenThrow(new DuplicateKeyException("uk_sys_dict_item_global_type_code"));
 
-        assertThatThrownBy(() -> repository.changeTypeCode("gender", "sex"))
+        assertThatThrownBy(() -> repository.changeTypeCode(List.of(locked), "sex"))
                 .isInstanceOf(BizException.class)
                 .hasMessage(DictErrorCode.GLOBAL_DICT_TYPE_CODE_CONFLICT_WITH_ITEMS.getMsg());
     }
