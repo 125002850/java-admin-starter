@@ -50,6 +50,29 @@ class TranslationEngineTests {
         assertThat(row.label).isEqualTo("unknown");
     }
 
+    @Test
+    void keeps_existing_target_only_when_translation_is_missing() {
+        TranslationEngine engine = new TranslationEngine(List.of(new CountingProvider()));
+        SnapshotRow missing = new SnapshotRow("unknown", "历史姓名");
+        SnapshotRow found = new SnapshotRow("7", "旧姓名");
+        SnapshotRow empty = new SnapshotRow("  ", "空工号快照");
+        engine.translate(List.of(missing, found, empty), TranslationScene.WEB_RESPONSE);
+        assertThat(missing.name).isEqualTo("历史姓名");
+        assertThat(found.name).isEqualTo("user-7");
+        assertThat(empty.name).isEqualTo("空工号快照");
+    }
+
+    private static final class SnapshotRow {
+        @Translate(type = TranslationTypes.USER_NAME, targetField = "name", missing = MissingTranslationPolicy.KEEP)
+        private final String code;
+        private String name;
+
+        private SnapshotRow(String code, String name) {
+            this.code = code;
+            this.name = name;
+        }
+    }
+
     private static final class CountingProvider implements TranslationProvider {
         private int calls;
         private Set<TranslationKey> requested = Set.of();

@@ -16,7 +16,11 @@ import com.oigit.admin.file.dto.rsp.FetchTempUrlItemRspDTO;
 import com.oigit.admin.file.dto.rsp.FetchTempUrlRspDTO;
 import com.oigit.admin.file.dto.rsp.StoredFileRspDTO;
 import com.oigit.admin.file.enums.FileErrorCode;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 import java.io.InputStream;
 import java.util.ArrayList;
@@ -26,6 +30,7 @@ import java.util.List;
 @Service
 public class FileAppService {
 
+    private static final Logger log = LoggerFactory.getLogger(FileAppService.class);
     private final FileStorageGateway fileStorageGateway;
     private final FileObjectKeyPolicy fileObjectKeyPolicy;
 
@@ -77,6 +82,32 @@ public class FileAppService {
         } catch (Exception ex) {
             throw new BizException(FileErrorCode.FILE_UPLOAD_FAILED);
         }
+    }
+
+    /** 仅在业务事务内创建新对象。不能指定已有键，否则回滚可能误删原件。 */
+    public StoredFile uploadWithRollbackCleanup(InputStream input, long size, String bizPath,
+                                                String originalFilename, String contentType) {
+        if (!TransactionSynchronizationManager.isActualTransactionActive()
+                || !TransactionSynchronizationManager.isSynchronizationActive()) {
+            throw new BizException(FileErrorCode.UPLOAD_TRANSACTION_REQUIRED);
+        }
+        StoredFile stored = store(input, size, bizPath, null, originalFilename, contentType);
+        String key = stored.getObjectKey();
+        TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+            @Override
+            public void afterCompletion(int status) {
+                if (status == STATUS_ROLLED_BACK) {
+                    try {
+                        delete(key);
+                    } catch (RuntimeException failure) {
+                        log.warn("文件回滚清理失败，objectKey={}", key, failure);
+                    }
+                } else if (status == STATUS_UNKNOWN) {
+                    log.warn("事务结果未知，保留文件，objectKey={}", key);
+                }
+            }
+        });
+        return stored;
     }
 
     public void delete(DeleteFileReqDTO reqDTO) {

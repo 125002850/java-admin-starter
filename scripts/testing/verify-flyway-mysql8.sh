@@ -128,7 +128,7 @@ echo "MySQL 已就绪（127.0.0.1:${verify_port}），执行全量迁移及结�
 echo "Maven 日志：$verify_logs/maven.log"
 if (
     cd "$verify_source"
-    mvn -B -pl boot -am -Dtest=FlywaySmokeTests,ScheduleExecutionIntegrationTests,ScheduleSnapshotMigrationTests,LogicalDeleteConfigurationTests,GlobalDictReferenceIntegrationTests,CursorWorkbookExportExampleTests \
+    mvn -B -pl boot -am -Dtest=FlywaySmokeTests,ScheduleExecutionIntegrationTests,ScheduleSnapshotMigrationTests,LogicalDeleteConfigurationTests,GlobalDictReferenceIntegrationTests,CursorWorkbookExportExampleTests,TableSortIntegrationTests,TableColumnVisibilityIntegrationTests \
         "-Dspring.datasource.url=$verify_jdbc" "-Dspring.datasource.hikari.jdbc-url=$verify_jdbc" -Dspring.datasource.username=root \
         "-Dspring.datasource.password=$verify_password" -Dspring.datasource.driver-class-name=com.mysql.cj.jdbc.Driver \
         "-Dspring.flyway.url=$verify_jdbc" -Dspring.flyway.user=root "-Dspring.flyway.password=$verify_password" \

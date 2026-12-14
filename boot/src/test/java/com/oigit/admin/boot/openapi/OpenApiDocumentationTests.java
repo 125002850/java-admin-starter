@@ -79,6 +79,8 @@ class OpenApiDocumentationTests {
                     .value("pageMyExportRecords"))
             .andExpect(jsonPath("$.paths['/api/mdm/export/download/batch'].post.operationId")
                     .value("batchDownloadExportRecords"))
+            .andExpect(jsonPath("$.paths['/api/file/storage/object/archive/download'].post.operationId")
+                    .value("downloadFileObjectArchive"))
             .andExpect(jsonPath("$.paths['/api/file/storage/object/upload'].post.operationId")
                     .value("uploadFileObject"))
             .andExpect(jsonPath("$.paths['/api/file/storage/object/temp-url/fetch'].post.operationId")

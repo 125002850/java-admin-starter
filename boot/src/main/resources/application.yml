@@ -35,6 +35,7 @@ platform:
       - /swagger-ui/**
       - /webjars/**
       - /local-files/**
+      - /api/file/storage/object/archive/download
   operator:
     gateway-filter-enabled: ${GATEWAY_OPERATOR_FILTER_ENABLED:false}
   file:
