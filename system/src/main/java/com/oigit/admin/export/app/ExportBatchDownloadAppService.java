@@ -2,6 +2,7 @@ package com.oigit.admin.export.app;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.oigit.admin.core.archive.ZipArchiveWriter;
 import com.oigit.admin.core.exception.BizException;
 import com.oigit.admin.core.export.model.ExportStoreRequest;
 import com.oigit.admin.core.export.model.ExportStoredFile;
@@ -18,7 +19,6 @@ import org.springframework.util.StringUtils;
 
 import java.io.IOException;
 import java.io.InputStream;
-import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.LocalDateTime;
@@ -29,8 +29,6 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import java.util.zip.ZipEntry;
-import java.util.zip.ZipOutputStream;
 
 @Service
 public class ExportBatchDownloadAppService {
@@ -38,7 +36,6 @@ public class ExportBatchDownloadAppService {
     private static final Logger log = LoggerFactory.getLogger(ExportBatchDownloadAppService.class);
     private static final int MAX_BATCH_RECORD_COUNT = 50;
     private static final long MAX_BATCH_TOTAL_BYTES = 200L * 1024 * 1024;
-    private static final int COPY_BUFFER_SIZE = 64 * 1024;
     private static final int DEFAULT_EXPIRE_SECONDS = 3600;
     private static final int MAX_FAIL_MESSAGE_LENGTH = 255;
     private static final String BATCH_EXPORT_BIZ_CODE = "mdm.export-center.batch-download";
@@ -236,51 +233,17 @@ public class ExportBatchDownloadAppService {
     }
 
     private void writeZip(Path contentPath, List<BatchSourceFile> sourceFiles) throws IOException {
-        Map<String, Integer> entryNameCounts = new LinkedHashMap<>();
-        long totalSourceBytes = 0L;
-        try (ZipOutputStream zipOutputStream = new ZipOutputStream(
-                Files.newOutputStream(contentPath),
-                StandardCharsets.UTF_8
-        )) {
+        try (var zip = new ZipArchiveWriter(contentPath, MAX_BATCH_TOTAL_BYTES,
+                ExportCenterErrorCode.EXPORT_BATCH_FILE_SIZE_LIMIT_EXCEEDED)) {
             for (BatchSourceFile sourceFile : sourceFiles) {
-                ZipEntry zipEntry = new ZipEntry(resolveUniqueEntryName(sourceFile.fileName(), entryNameCounts));
-                zipOutputStream.putNextEntry(zipEntry);
-                try (InputStream inputStream = exportFileAccessor.openStream(sourceFile.objectKey())) {
-                    if (inputStream == null) {
+                try (InputStream input = exportFileAccessor.openStream(sourceFile.objectKey())) {
+                    if (input == null) {
                         throw new BizException(ExportCenterErrorCode.EXPORT_RECORD_NOT_DOWNLOADABLE);
                     }
-                    totalSourceBytes = copyWithinLimit(inputStream, zipOutputStream, totalSourceBytes);
+                    zip.add(sanitizeEntryName(sourceFile.fileName()), input);
                 }
-                zipOutputStream.closeEntry();
             }
         }
-    }
-
-    private long copyWithinLimit(InputStream inputStream, ZipOutputStream outputStream, long totalSourceBytes)
-            throws IOException {
-        byte[] buffer = new byte[COPY_BUFFER_SIZE];
-        int read;
-        long copied = totalSourceBytes;
-        while ((read = inputStream.read(buffer)) >= 0) {
-            if (read == 0) {
-                continue;
-            }
-            if (copied > MAX_BATCH_TOTAL_BYTES - read) {
-                throw new BizException(ExportCenterErrorCode.EXPORT_BATCH_FILE_SIZE_LIMIT_EXCEEDED);
-            }
-            outputStream.write(buffer, 0, read);
-            copied += read;
-        }
-        return copied;
-    }
-
-    private String resolveUniqueEntryName(String fileName, Map<String, Integer> entryNameCounts) {
-        String entryName = sanitizeEntryName(fileName);
-        int count = entryNameCounts.merge(entryName, 1, Integer::sum);
-        if (count == 1) {
-            return entryName;
-        }
-        return appendDuplicateIndex(entryName, count);
     }
 
     private String sanitizeEntryName(String fileName) {
@@ -288,20 +251,9 @@ public class ExportBatchDownloadAppService {
         normalized = normalized
                 .replace('\\', '-')
                 .replace('/', '-')
+                .replace(':', '-')
                 .replaceAll("[\\r\\n\\t\\x00-\\x1F]+", "-");
-        return StringUtils.hasText(normalized) ? normalized : "导出文件";
-    }
-
-    private String appendDuplicateIndex(String entryName, int count) {
-        int extensionIndex = entryName.lastIndexOf('.');
-        if (extensionIndex <= 0 || extensionIndex == entryName.length() - 1) {
-            return entryName + "(" + count + ")";
-        }
-        return entryName.substring(0, extensionIndex)
-                + "("
-                + count
-                + ")"
-                + entryName.substring(extensionIndex);
+        return ZipArchiveWriter.isRelativeName(normalized) ? normalized : "导出文件";
     }
 
     private void handleTaskFailure(

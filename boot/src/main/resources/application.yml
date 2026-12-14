@@ -25,6 +25,7 @@ platform:
       - /swagger-ui/**
       - /webjars/**
       - /local-files/**
+      - /api/file/storage/object/archive/download
   operator:
     cache-user:
       update-window-seconds: ${CACHE_USER_UPDATE_WINDOW_SECONDS:600}

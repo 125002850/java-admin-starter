@@ -64,6 +64,9 @@ public final class TranslationEngine {
 
         for (TranslationSlot slot : slots) {
             String value = valuesByType.getOrDefault(slot.annotation().type(), Map.of()).get(slot.key());
+            if (value == null && slot.annotation().missing() == MissingTranslationPolicy.KEEP) {
+                continue;
+            }
             if (value == null && slot.annotation().missing() == MissingTranslationPolicy.SOURCE) {
                 value = slot.key().value();
             }

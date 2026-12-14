@@ -72,3 +72,53 @@ SSO 模板不包含工作日历业务能力，不注册 `workcalendar` 能力包
 [可运行示例](../boot/src/test/java/com/oigit/admin/boot/mybatis/CursorWorkbookExportExampleTests.java) 在 `WorkbookExportHandler.renderWorkbook` 的只读可重复读事务内消费所有工作表的行源。每张表按唯一 ID 基于游标分批读取，SQL 只取导出所需列。事务结束后由导出中心上传文件、记录结果。
 
 示例可用 `mvn -pl boot -am -Dtest=CursorWorkbookExportExampleTests test` 运行，也纳入隔离 MySQL 8 验证。业务接入时按实际行数配置批大小和索引。需要名称翻译时按批处理；对输出文本使用现有 XLSX renderer。
+
+## 表格偏好、附件与导入（2026-12-14）
+
+升级时先执行 `V20261214162914__add_user_table_preference.sql`，再发布后端和前端。沿用原有授权方式。网关须对表格偏好校验登录身份，并将文件打包路径限制为文件管理员。应用要求可信网关提供当前操作人 ID，不在应用内复核网关角色。
+
+### 个人表格偏好
+
+每个资源提供 `POST /get`、`POST /save`、`POST /clear`。读取和清除只传 `tableId`，保存示例如下。
+
+| 资源前缀 | 保存请求 | 限制 |
+| --- | --- | --- |
+| `/api/system/table-sort` | `{"tableId":"staff","sorting":[{"id":"name","desc":false}]}` | 按优先级排列，最多 20 列 |
+| `/api/system/table-column-order` | `{"tableId":"staff","columnOrder":["name","dept"],"layoutVersion":1}` | 最多 300 列 |
+| `/api/system/table-column-visibility` | `{"tableId":"staff","visibility":[{"id":"dept","visible":false}],"layoutVersion":1}` | 最多 300 列 |
+
+- 用户取自 `OperatorContext`。同一用户、表格和偏好类型仅保留一条有效记录。并发保存按数据库实际写入顺序覆盖，`version` 从 0 开始递增。
+- `saved=false` 时页面使用默认配置。显式保存空数组会返回 `saved=true`。清除可重复执行，不影响另外两类偏好。无法读取的内容和未知 schema 版本按未配置处理。
+- 页面将 `layoutVersion` 与当前布局版本比对，版本不同则忽略旧布局。列偏好仅供展示，执行排序仍须经过查询场景白名单，列显隐不授予数据访问权限。
+
+### 附件与导出
+
+`POST /api/file/storage/object/archive/download`（`downloadFileObjectArchive`）接收以下形式的请求。
+
+```json
+{"fileName":"附件.zip","files":[{"objectKey":"attachment/example/report.pdf","entryName":"资料/报告.pdf"}]}
+```
+
+- 仅供有权管理全部存储对象的文件管理员使用。普通业务下载由业务端点按记录批量校验归属与访问权限，并在服务端构造文件清单。模板没有附件归属表，不能用前端传来的对象键判断归属。
+- 同步流式打包，最多 50 个对象，按读取的原始字节累计限制 200 MiB。条目只允许相对路径，重名自动追加序号。与导出中心共用 `ZipArchiveWriter`，导出中心继续按用户校验导出记录。
+- 返回 `fileName`、`objectKey`、`downloadUrl`、`contentType` 和 `fileSize`。失败时清理临时文件，生成访问地址失败时尝试删除已上传的 ZIP。成功包写入 `file/archive/`，链接失效不会自动删除对象，按存储策略设置保留期。local 模式返回本地访问路径。
+- 业务事务内需要上传新附件时调用 `FileAppService.uploadWithRollbackCleanup(input, size, bizPath, originalFilename, contentType)`，由调用者关闭输入流。无活动事务时拒绝上传，只对明确回滚的新对象尝试删除。提交结果未知时保留对象，异常退出和清理失败需要另行核对。普通上传与导出流程保持原有行为。
+
+### XLSX 小批量导入
+
+`system` 模块的 `ImportWorkbookSupport` 提供模板生成和首张工作表解析，复用现有 POI 依赖。业务模块自行定义表头、行上限和入库策略。单文件上限 5 MiB，所有 ZIP 条目解压后合计上限 16 MiB。解析器在内存中打开工作簿，仅适合小批量导入。
+
+```java
+var headers = List.of("名称", "启用");
+byte[] template = ImportWorkbookSupport.buildTemplate("导入", headers);
+record Item(String name, Boolean enabled) {}
+var result = ImportWorkbookSupport.parseRows(input, headers, 200,
+        cells -> new Item(cells.requiredText("名称"), cells.optionalBoolean("启用")));
+```
+
+- 调用方关闭输入流。表头缺失或重复、空表、行数超限会终止解析。空行跳过，失败行计入上限。行转换抛出的 `IllegalArgumentException` 按 Excel 原始行号写入 `failures()`。用 `total()`、`rows().size()`、`failures().size()` 统计总行数、解析成功数和失败数。业务写入应在解析完成后进行。
+- 通过 `DictAppService.listGlobalOptions` 一次获取所需的字典组，对每组 `getItems()` 构建一个 `ImportDictLookup`。调用 `require(列名, 原值)` 优先匹配编码，再精确匹配名称，排除禁用项并拒绝歧义。不要逐行查库。
+
+### 批量翻译
+
+需要保留历史名称快照的字段可使用 `@Translate(..., missing = MissingTranslationPolicy.KEEP)`。查到名称就覆盖，未命中则保留原值。默认策略仍为 `NULL`，原有 `SOURCE` 行为不变。

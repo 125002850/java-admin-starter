@@ -218,4 +218,49 @@ class FileStorageModuleSmokeTests {
             throw new IllegalStateException("failed to create temp directory", ex);
         }
     }
+
+    @Test
+    void archiveStoresOrderedFilesAndRejectsTraversalBeforeReading() throws Exception {
+        Files.writeString(STORAGE_ROOT.resolve("a.txt"), "hello");
+        var result = mockMvc.perform(post("/api/file/storage/object/archive/download")
+                        .header("X-User-Id", "901")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"fileName":"files","files":[
+                                  {"objectKey":"a.txt","entryName":"dir/a.txt"},
+                                  {"objectKey":"a.txt","entryName":"dir/a.txt"},
+                                  {"objectKey":"a.txt","entryName":"dir/a(2).txt"}]}
+                                """))
+                .andExpect(jsonPath("$.code").value(200))
+                .andExpect(jsonPath("$.data.fileName").value("files.zip"))
+                .andExpect(jsonPath("$.data.contentType").value("application/zip"))
+                .andReturn();
+        var data = objectMapper.readTree(result.getResponse().getContentAsString()).path("data");
+        String key = data.path("objectKey").asText();
+        assertThat(data.path("downloadUrl").asText()).endsWith(key);
+        try (var zip = new java.util.zip.ZipFile(STORAGE_ROOT.resolve(key).toFile())) {
+            assertThat(zip.size()).isEqualTo(3);
+            try (var input = zip.getInputStream(zip.getEntry("dir/a(2)(2).txt"))) {
+                assertThat(input.readAllBytes()).isEqualTo("hello".getBytes());
+            }
+        }
+        mockMvc.perform(post("/api/file/storage/object/archive/download")
+                        .header("X-User-Id", "901")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"files":[{"objectKey":"missing","entryName":"../file"}]}
+                                """))
+                .andExpect(jsonPath("$.code").value(3002015));
+        assertThat(Files.readString(STORAGE_ROOT.resolve("a.txt"))).isEqualTo("hello");
+    }
+
+    @Test
+    void archiveRejectsAnonymousRequests() throws Exception {
+        mockMvc.perform(post("/api/file/storage/object/archive/download")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"files":[{"objectKey":"a.txt"}]}
+                                """))
+                .andExpect(jsonPath("$.code").value(401));
+    }
 }

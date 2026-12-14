@@ -53,6 +53,9 @@ class FlywaySmokeTests {
     @Test
     void flywayMigrationMatchesPlatformSchemaContract() {
         assertThat(tableIndexes("sys_schedule_job_execution_log")).contains("idx_sche_job_exec_log_latest");
+        assertThat(tableColumns("sys_user_table_preference"))
+                .containsAll(AUDIT_COLUMNS)
+                .contains("user_id", "table_id", "preference_type", "content_json", "schema_version", "version");
         assertThat(tableExists("flyway_schema_history")).isTrue();
         assertThat(hasSuccessfulMigration("1")).isTrue();
         assertThat(hasSuccessfulMigration("2")).isTrue();

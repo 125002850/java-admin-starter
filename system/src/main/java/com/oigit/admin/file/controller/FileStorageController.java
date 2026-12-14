@@ -13,6 +13,9 @@ import org.springframework.web.multipart.MultipartFile;
 import com.oigit.admin.core.exception.BizException;
 import com.oigit.admin.core.web.R;
 import com.oigit.admin.file.app.FileAppService;
+import com.oigit.admin.file.app.FileArchiveAppService;
+import com.oigit.admin.file.dto.req.ArchiveDownloadReqDTO;
+import com.oigit.admin.file.dto.rsp.ArchiveDownloadRspDTO;
 import com.oigit.admin.file.dto.req.DeleteFileReqDTO;
 import com.oigit.admin.file.dto.req.FetchDirectUploadCredentialReqDTO;
 import com.oigit.admin.file.dto.req.FetchTempUrlBatchReqDTO;
@@ -40,9 +43,11 @@ import java.io.InputStream;
 public class FileStorageController {
 
     private final FileAppService fileAppService;
+    private final FileArchiveAppService archives;
 
-    public FileStorageController(FileAppService fileAppService) {
+    public FileStorageController(FileAppService fileAppService, FileArchiveAppService archives) {
         this.fileAppService = fileAppService;
+        this.archives = archives;
     }
 
     @Operation(summary = "上传文件对象", description = "上传文件到当前启用的文件存储 provider", operationId = "uploadFileObject")
@@ -92,6 +97,13 @@ public class FileStorageController {
     @PostMapping("/object/temp-url/batch-fetch")
     public R<FetchTempUrlBatchRspDTO> batchFetchTempUrls(@Valid @RequestBody FetchTempUrlBatchReqDTO reqDTO) {
         return R.ok(fileAppService.batchFetchTempUrls(reqDTO));
+    }
+
+    @Operation(summary = "打包下载文件", description = "仅限文件管理员，按输入顺序生成 ZIP，最多 50 个文件、合计 200 MiB",
+            operationId = "downloadFileObjectArchive")
+    @PostMapping("/object/archive/download")
+    public R<ArchiveDownloadRspDTO> downloadArchive(@Valid @RequestBody ArchiveDownloadReqDTO request) {
+        return R.ok(archives.download(request));
     }
 
     @Operation(summary = "获取直传凭证", description = "获取客户端直传所需的凭证与对象信息")

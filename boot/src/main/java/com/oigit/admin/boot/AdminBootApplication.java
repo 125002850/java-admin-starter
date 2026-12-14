@@ -12,6 +12,7 @@ import org.springframework.boot.autoconfigure.SpringBootApplication;
     "com.oigit.admin.export.infra.persistence.mapper",
     "com.oigit.admin.operationaudit.infra.persistence.mapper",
     "com.oigit.admin.schedule.infra.persistence.mapper",
+    "com.oigit.admin.tablepreference.infra.persistence.mapper",
     "com.oigit.admin.queryscheme.infra.persistence.mapper"
 }, annotationClass = Mapper.class)
 public class AdminBootApplication {

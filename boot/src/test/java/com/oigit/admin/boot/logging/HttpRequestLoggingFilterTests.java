@@ -48,6 +48,17 @@ class HttpRequestLoggingFilterTests {
     }
 
     @Test
+    void shouldExcludeArchiveDownloadsFromHttpLog(CapturedOutput output) throws Exception {
+        mockMvc.perform(post("/api/file/storage/object/archive/download")
+                .header("X-Trace-Id", "trace-archive-excluded")
+                .contentType("application/json")
+                .content("""
+                        {"files":[{"objectKey":"private/contract.pdf"}]}
+                        """));
+        assertThat(output.getOut()).doesNotContain("| traceId : trace-archive-excluded", "private/contract.pdf");
+    }
+
+    @Test
     void shouldLogCompletedRequestAndMaskSensitivePayload(CapturedOutput output) throws Exception {
         mockMvc.perform(post("/test/http-log")
                         .queryParam("keyword", "erp")
