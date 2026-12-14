@@ -103,7 +103,7 @@ public class AuthAppService {
                 tokenPair.accessTokenId());
         LoginRspDTO rspDTO = new LoginRspDTO();
         fillToken(rspDTO, tokenPair);
-        MeRspDTO me = PermissionSnapshotMapper.toMeRspDTO(snapshot);
+        MeRspDTO me = PermissionSnapshotMapper.toMeRspDTO(snapshot, authenticationOptions);
         rspDTO.setStaff(me.getStaff());
         rspDTO.setMustChangePassword(me.isMustChangePassword());
         rspDTO.setRoles(me.getRoles());
@@ -175,7 +175,7 @@ public class AuthAppService {
     public MeRspDTO me() {
         return currentUserGateway
                 .current()
-                .map(PermissionSnapshotMapper::toMeRspDTO)
+                .map(snapshot -> PermissionSnapshotMapper.toMeRspDTO(snapshot, authenticationOptions))
                 .orElseThrow(
                         () -> new AuthenticationCredentialsNotFoundException("not authenticated"));
     }

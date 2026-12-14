@@ -21,6 +21,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 @SpringBootTest(properties = {
         "platform.iam.refresh-token-ttl-days=3",
+        "platform.iam.enforce-password-change=false",
         "platform.iam.failure-delay-millis=0"
 })
 @ActiveProfiles("test")
@@ -110,6 +111,27 @@ class IamAuthIntegrationTests {
         assertThat(rotatedRefreshToken).isNotEqualTo(changedRefreshToken);
 
         postJson("/api/iam/auth/refresh", "{\"refreshToken\":\"" + changedRefreshToken + "\"}", null, 401);
+    }
+
+    @Test
+    void resetPasswordStillRequiresChangeOutsideDevEvenWithEnforcementDisabled() throws Exception {
+        String token = IamTestAuth.adminAccessToken(mockMvc, objectMapper);
+        long staffId = postJson("/api/iam/auth/me", "{}", token, 200)
+                .path("data").path("staff").path("staffId").asLong();
+        JsonNode reset = postJson("/api/iam/staff/password/reset", """
+                {"staffId":%d,"newPassword":"Admin@123456"}
+                """.formatted(staffId), token, 200);
+        assertThat(reset.path("code").asInt()).isEqualTo(200);
+
+        JsonNode login = postJson("/api/iam/auth/login", """
+                {"username":"admin","password":"Admin@123456"}
+                """, null, 200).path("data");
+        assertThat(login.path("mustChangePassword").asBoolean()).isTrue();
+        String newToken = login.path("accessToken").asText();
+        assertThat(postJson("/api/iam/auth/me", "{}", newToken, 200)
+                .path("data").path("mustChangePassword").asBoolean()).isTrue();
+        assertThat(postJson("/api/iam/staff/page", "{}", newToken, 403)
+                .path("code").asInt()).isEqualTo(2001007);
     }
 
     @Test

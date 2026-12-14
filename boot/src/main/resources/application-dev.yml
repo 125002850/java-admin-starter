@@ -1,3 +1,6 @@
+server:
+  address: 127.0.0.1
+
 spring:
   datasource:
     url: ${JAVA_ADMIN_STARTER_DATASOURCE_URL:jdbc:mysql://127.0.0.1:3300/java_admin_starter_iam?useUnicode=true&characterEncoding=UTF-8&serverTimezone=Asia/Shanghai&createDatabaseIfNotExist=true&useSSL=false&allowPublicKeyRetrieval=true}
@@ -13,6 +16,7 @@ spring:
 
 platform:
   iam:
+    enforce-password-change: ${IAM_ENFORCE_PASSWORD_CHANGE:false}
     jwt-secret: ${IAM_JWT_SECRET}
   file:
     storage:

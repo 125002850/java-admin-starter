@@ -33,7 +33,7 @@ class RefreshTokenAppServiceTests {
         RefreshTokenAppService service =
                 new RefreshTokenAppService(
                         repository,
-                        new AuthenticationOptions(configuredDays, 0),
+                        new AuthenticationOptions(configuredDays, 0, true),
                         () -> new ClientRequestInfo("127.0.0.1", "JUnit"),
                         codec);
 

@@ -7,6 +7,7 @@ import com.oigit.admin.iam.infra.security.JwtAuthenticationFilter;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.core.env.Environment;
 import org.springframework.http.HttpMethod;
 import org.springframework.security.config.Customizer;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
@@ -87,9 +88,13 @@ public class IamSecurityConfig {
     }
 
     @Bean
-    public AuthenticationOptions authenticationOptions(IamProperties properties) {
+    public AuthenticationOptions authenticationOptions(IamProperties properties, Environment environment) {
+        String[] profiles = environment.getActiveProfiles();
+        boolean devOnly = profiles.length == 1 && "dev".equals(profiles[0]);
         return new AuthenticationOptions(
-                properties.getRefreshTokenTtlDays(), properties.getFailureDelayMillis());
+                properties.getRefreshTokenTtlDays(),
+                properties.getFailureDelayMillis(),
+                !devOnly || properties.isEnforcePasswordChange());
     }
 
     @Bean

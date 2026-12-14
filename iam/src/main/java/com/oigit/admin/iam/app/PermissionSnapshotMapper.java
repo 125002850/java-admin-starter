@@ -85,7 +85,8 @@ public final class PermissionSnapshotMapper {
         return dto;
     }
 
-    public static MeRspDTO toMeRspDTO(PermissionSnapshot snapshot) {
+    public static MeRspDTO toMeRspDTO(
+            PermissionSnapshot snapshot, AuthenticationOptions authenticationOptions) {
         MeRspDTO dto = new MeRspDTO();
         DeptSummaryRspDTO dept = toDeptSummary(snapshot.getDept());
         dto.setStaff(toCurrentStaff(snapshot.getStaff(), dept));
@@ -95,7 +96,7 @@ public final class PermissionSnapshotMapper {
         dto.setPermissions(new ArrayList<>(snapshot.getPermissions()));
         dto.setMenus(buildMenuTree(snapshot.getMenus()));
         dto.setDataScopeSummary(toDataScopeSummary(snapshot.getDataScopeSummary()));
-        dto.setMustChangePassword(snapshot.isMustChangePassword());
+        dto.setMustChangePassword(authenticationOptions.requiresPasswordChange(snapshot));
         dto.setPermissionFingerprint(snapshot.getPermissionFingerprint());
         return dto;
     }

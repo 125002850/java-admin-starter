@@ -21,6 +21,7 @@ public class IamProperties {
     private long accessTokenTtlMinutes = 30;
     private long refreshTokenTtlDays = 14;
     private long failureDelayMillis = 500;
+    private boolean enforcePasswordChange = true;
 
     public String getJwtSecret() {
         return jwtSecret;
@@ -65,5 +66,13 @@ public class IamProperties {
 
     public void setFailureDelayMillis(long failureDelayMillis) {
         this.failureDelayMillis = failureDelayMillis;
+    }
+
+    public boolean isEnforcePasswordChange() {
+        return enforcePasswordChange;
+    }
+
+    public void setEnforcePasswordChange(boolean enforcePasswordChange) {
+        this.enforcePasswordChange = enforcePasswordChange;
     }
 }

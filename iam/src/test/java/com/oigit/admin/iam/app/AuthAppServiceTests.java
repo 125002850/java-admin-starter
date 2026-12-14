@@ -26,7 +26,7 @@ class AuthAppServiceTests {
                         null,
                         null,
                         mock(LoginLogAppService.class),
-                        new AuthenticationOptions(14, failureDelayMillis),
+                        new AuthenticationOptions(14, failureDelayMillis, true),
                         null);
         LoginReqDTO request = new LoginReqDTO();
         request.setUsername("missing-user");

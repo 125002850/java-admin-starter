@@ -3,6 +3,7 @@ package com.oigit.admin.iam.infra.security;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.oigit.admin.core.operator.OperatorContext;
 import com.oigit.admin.core.web.R;
+import com.oigit.admin.iam.app.AuthenticationOptions;
 import com.oigit.admin.iam.app.PermissionAppService;
 import com.oigit.admin.iam.domain.model.PermissionSnapshot;
 import com.oigit.admin.iam.enums.IamErrorCode;
@@ -31,14 +32,17 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
 
     private final JwtService jwtService;
     private final PermissionAppService permissionSnapshotService;
+    private final AuthenticationOptions authenticationOptions;
     private final ObjectMapper objectMapper;
 
     public JwtAuthenticationFilter(
             JwtService jwtService,
             PermissionAppService permissionSnapshotService,
+            AuthenticationOptions authenticationOptions,
             ObjectMapper objectMapper) {
         this.jwtService = jwtService;
         this.permissionSnapshotService = permissionSnapshotService;
+        this.authenticationOptions = authenticationOptions;
         this.objectMapper = objectMapper;
     }
 
@@ -67,7 +71,7 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
                     principal.getStaffName());
             request.setAttribute(
                     OperatorContext.REQUEST_ATTRIBUTE_OPERATOR_ID, principal.getStaffId());
-            if (snapshot.isMustChangePassword()
+            if (authenticationOptions.requiresPasswordChange(snapshot)
                     && !isMustChangePasswordAllowed(request.getRequestURI())) {
                 IamAccessDeniedHandler.writeForbidden(
                         objectMapper, response, R.fail(IamErrorCode.AUTH_MUST_CHANGE_PASSWORD));

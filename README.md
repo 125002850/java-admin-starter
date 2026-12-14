@@ -234,6 +234,8 @@ export JAVA_ADMIN_STARTER_DATASOURCE_PASSWORD='<从本地安全配置读取>'
 ./scripts/start-dev.sh
 ```
 
+`dev` 默认监听 `127.0.0.1`。仅在单独启用 `dev` 时，密码校验通过后默认可直接登录，数据库中的改密标记保留。要验证首次登录或管理员重置密码后的强制改密流程，设置 `IAM_ENFORCE_PASSWORD_CHANGE=true` 后启动。其他环境及多 profile 组合始终执行 IAM 改密策略。
+
 也可以继续手动启动：
 
 ```bash
